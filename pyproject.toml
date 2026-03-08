@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.backends.legacy:build"
+
+[project]
+name = "localeval"
+version = "0.1.0"
+description = "Evaluate local Ollama models on structured task suites (math, reasoning, coding, general)"
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+dependencies = [
+    "requests>=2.31",
+    "rich>=13.0",
+]
+
+[project.scripts]
+localeval = "localeval:main"
+
+[tool.setuptools]
+py-modules = ["localeval"]
