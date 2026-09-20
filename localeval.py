@@ -28,6 +28,20 @@ OLLAMA_BASE = "http://localhost:11434"
 console = Console()
 
 
+def _jevkit():
+    try:
+        import jevkit; return jevkit
+    except ImportError:
+        import os, sys
+        p = os.path.expanduser('~/typesafe-mcp')
+        if p not in sys.path: sys.path.insert(0, p)
+        import jevkit; return jevkit
+
+
+# Judge backend for correctness: "rule" (default) or "jev". Set by `run --judge`.
+JUDGE = "rule"
+
+
 # ---------------------------------------------------------------------------
 # Eval data
 # ---------------------------------------------------------------------------
@@ -196,6 +210,23 @@ def score(ev: Eval, response: str) -> tuple[bool, str]:
     return False, "unknown score type"
 
 
+def score_dispatch(ev: Eval, response: str) -> tuple[bool, str]:
+    """Route correctness through the selected judge backend.
+
+    Default ("rule") uses the untouched rule-based score(). With JUDGE == "jev"
+    correctness comes from jevkit.answer_matches(); if that raises (network or
+    import failure) we fall back to the rule-based score() and note it.
+    """
+    if JUDGE == "jev":
+        try:
+            result = _jevkit().answer_matches(ev.question, response, ev.answer)
+            return bool(result["correct"]), f"jev {result['value']:.2f}"
+        except Exception as e:
+            passed, detail = score(ev, response)
+            return passed, f"{detail} [jev failed: {type(e).__name__}; fell back to rule]"
+    return score(ev, response)
+
+
 # ---------------------------------------------------------------------------
 # Ollama API
 # ---------------------------------------------------------------------------
@@ -310,7 +341,7 @@ def run_evals(models: list[str], evals: list[Eval]) -> list[ModelResult]:
                 t0 = time.monotonic()
                 response, tps, tokens = query_model(model, ev.question, system=ev.system)
                 latency = time.monotonic() - t0
-                passed, detail = score(ev, response)
+                passed, detail = score_dispatch(ev, response)
                 model_result.results.append(EvalResult(
                     eval_id=ev.id,
                     suite=ev.suite,
@@ -452,6 +483,10 @@ def cmd_suites(_args):
 
 
 def cmd_run(args):
+    # Select judge backend (default "rule" leaves behavior unchanged)
+    global JUDGE
+    JUDGE = getattr(args, "judge", "rule")
+
     # Resolve models
     available = list_models()
     if args.models:
@@ -542,6 +577,11 @@ def main():
     run_p.add_argument("--output", "-o", help="Output markdown report path")
     run_p.add_argument("--no-report", action="store_true", help="Skip saving markdown report")
     run_p.add_argument("--json", action="store_true", help="Also print JSON to stdout")
+    run_p.add_argument(
+        "--judge", choices=["rule", "jev"], default="rule",
+        help="Correctness backend: 'rule' (default, string/numeric matching) or "
+             "'jev' (semantic judge via jevkit; falls back to rule on error)",
+    )
 
     args = parser.parse_args()
 
